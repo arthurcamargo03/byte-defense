@@ -32,3 +32,18 @@ python3 main.py
 - `Espaco`: iniciar proxima onda
 - `R`: reiniciar depois do fim do jogo
 - `Esc`: sair
+
+## Torres
+
+- Firewall: torre equilibrada, boa para comecar.
+- Debugger: tiro mais forte, porem mais lento.
+- Patch: torre rapida, boa contra varios inimigos fracos.
+
+## Roteiro para o video de 1 minuto
+
+1. Mostrar o menu inicial e explicar o objetivo: defender o servidor.
+2. Iniciar a primeira onda com `Espaco`.
+3. Construir duas ou tres torres e explicar custo, alcance e tiros.
+4. Mostrar os bugs seguindo a trilha e os projeteis colidindo.
+5. Mostrar vidas, creditos, pontuacao e ondas.
+6. Encerrar explicando que a vitoria acontece ao sobreviver as 5 ondas, e a derrota quando as vidas acabam.

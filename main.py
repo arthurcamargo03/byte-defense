@@ -507,6 +507,8 @@ class Game:
 
         msg = self.small_font.render(self.message, True, MUTED)
         self.screen.blit(msg, (24, HEIGHT - 45))
+        help_text = self.small_font.render("Espaco: onda | Mouse: construir | 1/2/3: torre | Esc: sair", True, MUTED)
+        self.screen.blit(help_text, (24, HEIGHT - 24))
 
     def draw_tower_picker(self):
         x = 600
@@ -527,10 +529,17 @@ class Game:
         overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         overlay.fill((0, 0, 0, 175))
         self.screen.blit(overlay, (0, 0))
-        title = self.big_font.render("Fim de jogo", True, WHITE)
+        title_text = "Servidor protegido" if self.victory else "Servidor invadido"
+        detail_text = "Voce venceu todas as 5 ondas" if self.victory else "Os bugs derrubaram a defesa"
+        title_color = GREEN if self.victory else RED
+        title = self.big_font.render(title_text, True, title_color)
+        detail = self.font.render(detail_text, True, TEXT)
+        score = self.font.render(f"Pontuacao final: {self.score}", True, CYAN)
         text = self.font.render("Pressione R para jogar novamente", True, TEXT)
         self.screen.blit(title, title.get_rect(center=(WIDTH // 2, 270)))
-        self.screen.blit(text, text.get_rect(center=(WIDTH // 2, 340)))
+        self.screen.blit(detail, detail.get_rect(center=(WIDTH // 2, 330)))
+        self.screen.blit(score, score.get_rect(center=(WIDTH // 2, 365)))
+        self.screen.blit(text, text.get_rect(center=(WIDTH // 2, 410)))
 
     def quit(self):
         pygame.quit()

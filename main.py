@@ -59,6 +59,171 @@ TOWER_TYPES = [
 ]
 
 
+def distance(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def point_to_segment_distance(point, start, end):
+    px, py = point
+    sx, sy = start
+    ex, ey = end
+    dx = ex - sx
+    dy = ey - sy
+    if dx == 0 and dy == 0:
+        return distance(point, start)
+
+    t = ((px - sx) * dx + (py - sy) * dy) / (dx * dx + dy * dy)
+    t = max(0, min(1, t))
+    closest = (sx + t * dx, sy + t * dy)
+    return distance(point, closest)
+
+
+def is_on_path(point, margin=54):
+    return any(
+        point_to_segment_distance(point, start, end) < margin
+        for start, end in zip(PATH_POINTS, PATH_POINTS[1:])
+    )
+
+
+class Enemy:
+    def __init__(self, health, speed, reward, color=RED):
+        self.x, self.y = PATH_POINTS[0]
+        self.health = health
+        self.max_health = health
+        self.speed = speed
+        self.reward = reward
+        self.color = color
+        self.segment = 1
+        self.alive = True
+        self.reached_base = False
+        self.travel = 0
+
+    @property
+    def pos(self):
+        return (self.x, self.y)
+
+    def update(self, dt):
+        if not self.alive:
+            return
+
+        remaining = self.speed * dt
+        while remaining > 0 and self.segment < len(PATH_POINTS):
+            target = PATH_POINTS[self.segment]
+            dx = target[0] - self.x
+            dy = target[1] - self.y
+            dist = math.hypot(dx, dy)
+
+            if dist <= remaining:
+                self.x, self.y = target
+                self.travel += dist
+                remaining -= dist
+                self.segment += 1
+            else:
+                self.x += dx / dist * remaining
+                self.y += dy / dist * remaining
+                self.travel += remaining
+                remaining = 0
+
+        if self.segment >= len(PATH_POINTS):
+            self.alive = False
+            self.reached_base = True
+
+    def take_damage(self, amount):
+        self.health -= amount
+        if self.health <= 0:
+            self.alive = False
+
+    def draw(self, surface):
+        wobble = random.randint(-1, 1)
+        rect = pygame.Rect(0, 0, 28, 24)
+        rect.center = (int(self.x), int(self.y + wobble))
+        pygame.draw.rect(surface, self.color, rect, border_radius=6)
+        pygame.draw.rect(surface, WHITE, rect, 2, border_radius=6)
+        pygame.draw.line(surface, BLACK, (rect.left + 6, rect.top + 7), (rect.right - 6, rect.top + 7), 2)
+
+        health_width = 34
+        health_ratio = max(0, self.health / self.max_health)
+        bar_bg = pygame.Rect(rect.centerx - health_width // 2, rect.top - 10, health_width, 5)
+        bar_fill = pygame.Rect(bar_bg.x, bar_bg.y, int(health_width * health_ratio), 5)
+        pygame.draw.rect(surface, BLACK, bar_bg)
+        pygame.draw.rect(surface, GREEN, bar_fill)
+
+
+class Projectile:
+    def __init__(self, start, target, damage, color):
+        self.x, self.y = start
+        self.target = target
+        self.damage = damage
+        self.color = color
+        self.speed = 430
+        self.active = True
+
+    def update(self, dt):
+        if not self.active or not self.target.alive:
+            self.active = False
+            return
+
+        dx = self.target.x - self.x
+        dy = self.target.y - self.y
+        dist = math.hypot(dx, dy)
+        if dist < 12:
+            self.target.take_damage(self.damage)
+            self.active = False
+            return
+
+        self.x += dx / dist * self.speed * dt
+        self.y += dy / dist * self.speed * dt
+
+    def draw(self, surface):
+        pygame.draw.circle(surface, self.color, (int(self.x), int(self.y)), 5)
+        pygame.draw.circle(surface, WHITE, (int(self.x), int(self.y)), 5, 1)
+
+
+class Tower:
+    def __init__(self, pos, tower_type):
+        self.x, self.y = pos
+        self.type = tower_type
+        self.cooldown_left = 0
+
+    @property
+    def pos(self):
+        return (self.x, self.y)
+
+    def update(self, dt, enemies, projectiles):
+        self.cooldown_left = max(0, self.cooldown_left - dt)
+        if self.cooldown_left > 0:
+            return
+
+        target = self.find_target(enemies)
+        if target:
+            projectiles.append(Projectile(self.pos, target, self.type.damage, self.type.color))
+            self.cooldown_left = self.type.cooldown
+
+    def find_target(self, enemies):
+        in_range = [
+            enemy for enemy in enemies
+            if enemy.alive and distance(self.pos, enemy.pos) <= self.type.range
+        ]
+        if not in_range:
+            return None
+        return max(in_range, key=lambda enemy: enemy.travel)
+
+    def draw(self, surface):
+        pygame.draw.circle(surface, self.type.color, (int(self.x), int(self.y)), 23)
+        pygame.draw.circle(surface, WHITE, (int(self.x), int(self.y)), 23, 2)
+        pygame.draw.circle(surface, PANEL, (int(self.x), int(self.y)), 9)
+
+    def draw_range(self, surface):
+        range_surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        pygame.draw.circle(
+            range_surface,
+            (*self.type.color, 32),
+            (int(self.x), int(self.y)),
+            self.type.range,
+        )
+        surface.blit(range_surface, (0, 0))
+
+
 class Button:
     def __init__(self, rect, label, color=CYAN):
         self.rect = pygame.Rect(rect)

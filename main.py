@@ -50,13 +50,55 @@ class TowerType:
     cooldown: float
     color: tuple[int, int, int]
     hotkey: str
+    slow_factor: float = 1.0
+    slow_duration: float = 0.0
 
 
 TOWER_TYPES = [
-    TowerType("Firewall", 80, 20, 145, 0.65, CYAN, "1"),
-    TowerType("Debugger", 120, 45, 125, 1.15, PURPLE, "2"),
-    TowerType("Patch", 95, 12, 165, 0.32, GREEN, "3"),
+    TowerType("Firewall", 90, 22, 145, 0.68, CYAN, "1"),
+    TowerType("Debugger", 135, 42, 125, 1.15, PURPLE, "2", 0.55, 0.9),
+    TowerType("Patch", 110, 13, 170, 0.30, GREEN, "3"),
 ]
+
+
+ENEMY_TYPES = {
+    "bug": {
+        "name": "Bug",
+        "health": 44,
+        "speed": 63,
+        "reward": 13,
+        "color": RED,
+        "leak_damage": 1,
+        "radius": 13,
+    },
+    "runner": {
+        "name": "Script",
+        "health": 30,
+        "speed": 104,
+        "reward": 16,
+        "color": YELLOW,
+        "leak_damage": 1,
+        "radius": 11,
+    },
+    "tank": {
+        "name": "Malware",
+        "health": 115,
+        "speed": 42,
+        "reward": 30,
+        "color": ORANGE,
+        "leak_damage": 2,
+        "radius": 16,
+    },
+    "boss": {
+        "name": "Kernel Panic",
+        "health": 420,
+        "speed": 36,
+        "reward": 120,
+        "color": PURPLE,
+        "leak_damage": 4,
+        "radius": 22,
+    },
+}
 
 
 def distance(a, b):
@@ -86,13 +128,20 @@ def is_on_path(point, margin=54):
 
 
 class Enemy:
-    def __init__(self, health, speed, reward, color=RED):
+    def __init__(self, enemy_type, wave_number):
+        data = ENEMY_TYPES[enemy_type]
         self.x, self.y = PATH_POINTS[0]
-        self.health = health
-        self.max_health = health
-        self.speed = speed
-        self.reward = reward
-        self.color = color
+        health_scale = 1 + wave_number * 0.18
+        self.name = data["name"]
+        self.health = int(data["health"] * health_scale)
+        self.max_health = self.health
+        self.speed = data["speed"] + wave_number * 4
+        self.reward = data["reward"] + wave_number * 2
+        self.color = data["color"]
+        self.leak_damage = data["leak_damage"]
+        self.radius = data["radius"]
+        self.slow_timer = 0
+        self.slow_factor = 1
         self.segment = 1
         self.alive = True
         self.reached_base = False
@@ -106,7 +155,11 @@ class Enemy:
         if not self.alive:
             return
 
-        remaining = self.speed * dt
+        if self.slow_timer > 0:
+            self.slow_timer = max(0, self.slow_timer - dt)
+
+        current_speed = self.speed * (self.slow_factor if self.slow_timer > 0 else 1)
+        remaining = current_speed * dt
         while remaining > 0 and self.segment < len(PATH_POINTS):
             target = PATH_POINTS[self.segment]
             dx = target[0] - self.x
@@ -133,13 +186,22 @@ class Enemy:
         if self.health <= 0:
             self.alive = False
 
+    def apply_slow(self, factor, duration):
+        if duration <= 0:
+            return
+        self.slow_factor = min(self.slow_factor, factor)
+        self.slow_timer = max(self.slow_timer, duration)
+
     def draw(self, surface):
         wobble = random.randint(-1, 1)
-        rect = pygame.Rect(0, 0, 28, 24)
+        size = self.radius * 2
+        rect = pygame.Rect(0, 0, size + 2, size)
         rect.center = (int(self.x), int(self.y + wobble))
         pygame.draw.rect(surface, self.color, rect, border_radius=6)
         pygame.draw.rect(surface, WHITE, rect, 2, border_radius=6)
         pygame.draw.line(surface, BLACK, (rect.left + 6, rect.top + 7), (rect.right - 6, rect.top + 7), 2)
+        if self.slow_timer > 0:
+            pygame.draw.circle(surface, CYAN, rect.center, self.radius + 7, 2)
 
         health_width = 34
         health_ratio = max(0, self.health / self.max_health)
@@ -150,11 +212,13 @@ class Enemy:
 
 
 class Projectile:
-    def __init__(self, start, target, damage, color):
+    def __init__(self, start, target, damage, color, slow_factor=1.0, slow_duration=0.0):
         self.x, self.y = start
         self.target = target
         self.damage = damage
         self.color = color
+        self.slow_factor = slow_factor
+        self.slow_duration = slow_duration
         self.speed = 430
         self.active = True
 
@@ -166,8 +230,9 @@ class Projectile:
         dx = self.target.x - self.x
         dy = self.target.y - self.y
         dist = math.hypot(dx, dy)
-        if dist < 12:
+        if dist < self.target.radius + 5:
             self.target.take_damage(self.damage)
+            self.target.apply_slow(self.slow_factor, self.slow_duration)
             self.active = False
             return
 
@@ -183,11 +248,29 @@ class Tower:
     def __init__(self, pos, tower_type):
         self.x, self.y = pos
         self.type = tower_type
+        self.level = 1
+        self.total_spent = tower_type.cost
         self.cooldown_left = 0
 
     @property
     def pos(self):
         return (self.x, self.y)
+
+    @property
+    def damage(self):
+        return int(self.type.damage * (1 + (self.level - 1) * 0.45))
+
+    @property
+    def range(self):
+        return int(self.type.range + (self.level - 1) * 16)
+
+    @property
+    def cooldown(self):
+        return max(0.18, self.type.cooldown * (1 - (self.level - 1) * 0.11))
+
+    @property
+    def upgrade_cost(self):
+        return int(self.type.cost * (0.75 + self.level * 0.35))
 
     def update(self, dt, enemies, projectiles):
         self.cooldown_left = max(0, self.cooldown_left - dt)
@@ -196,13 +279,22 @@ class Tower:
 
         target = self.find_target(enemies)
         if target:
-            projectiles.append(Projectile(self.pos, target, self.type.damage, self.type.color))
-            self.cooldown_left = self.type.cooldown
+            projectiles.append(
+                Projectile(
+                    self.pos,
+                    target,
+                    self.damage,
+                    self.type.color,
+                    self.type.slow_factor,
+                    self.type.slow_duration,
+                )
+            )
+            self.cooldown_left = self.cooldown
 
     def find_target(self, enemies):
         in_range = [
             enemy for enemy in enemies
-            if enemy.alive and distance(self.pos, enemy.pos) <= self.type.range
+            if enemy.alive and distance(self.pos, enemy.pos) <= self.range
         ]
         if not in_range:
             return None
@@ -212,6 +304,9 @@ class Tower:
         pygame.draw.circle(surface, self.type.color, (int(self.x), int(self.y)), 23)
         pygame.draw.circle(surface, WHITE, (int(self.x), int(self.y)), 23, 2)
         pygame.draw.circle(surface, PANEL, (int(self.x), int(self.y)), 9)
+        level_font = pygame.font.SysFont("arial", 14, bold=True)
+        label = level_font.render(str(self.level), True, WHITE)
+        surface.blit(label, label.get_rect(center=(self.x, self.y)))
 
     def draw_range(self, surface):
         range_surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -219,7 +314,7 @@ class Tower:
             range_surface,
             (*self.type.color, 32),
             (int(self.x), int(self.y)),
-            self.type.range,
+            self.range,
         )
         surface.blit(range_surface, (0, 0))
 
@@ -258,12 +353,13 @@ class Game:
         self.reset()
 
     def reset(self):
-        self.lives = 10
-        self.money = 260
+        self.lives = 8
+        self.money = 230
         self.score = 0
         self.wave = 0
         self.max_waves = 5
         self.selected_tower = 0
+        self.selected_built_tower = None
         self.towers = []
         self.enemies = []
         self.projectiles = []
@@ -271,7 +367,8 @@ class Game:
         self.spawn_timer = 0
         self.spawning = False
         self.victory = False
-        self.message = "Pressione Espaco para iniciar a onda"
+        self.wave_bonus_ready = False
+        self.message = "Construa torres e pressione Espaco para iniciar a onda"
 
     def run(self):
         while True:
@@ -301,6 +398,10 @@ class Game:
                         self.selected_tower = 2
                     if event.key == pygame.K_SPACE:
                         self.start_wave()
+                    if event.key == pygame.K_u:
+                        self.upgrade_selected_tower()
+                    if event.key == pygame.K_x:
+                        self.sell_selected_tower()
 
             if self.state == "playing" and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 self.handle_click(event.pos)
@@ -332,6 +433,15 @@ class Game:
         if pos[1] < 82 or pos[1] > HEIGHT - 82:
             return
 
+        clicked_tower = self.get_tower_at(pos)
+        if clicked_tower:
+            self.selected_built_tower = clicked_tower
+            self.message = (
+                f"{clicked_tower.type.name} nivel {clicked_tower.level}: "
+                "U melhora, X vende"
+            )
+            return
+
         tower_type = TOWER_TYPES[self.selected_tower]
         if self.money < tower_type.cost:
             self.message = f"Creditos insuficientes para {tower_type.name}"
@@ -346,12 +456,52 @@ class Game:
             return
 
         self.towers.append(Tower(pos, tower_type))
+        self.selected_built_tower = self.towers[-1]
         self.money -= tower_type.cost
         self.message = f"{tower_type.name} instalada"
+
+    def get_tower_at(self, pos):
+        for tower in reversed(self.towers):
+            if distance(pos, tower.pos) <= 26:
+                return tower
+        return None
+
+    def upgrade_selected_tower(self):
+        tower = self.selected_built_tower
+        if not tower or tower not in self.towers:
+            self.message = "Selecione uma torre para melhorar"
+            return
+        if tower.level >= 3:
+            self.message = "Essa torre ja esta no nivel maximo"
+            return
+        if self.money < tower.upgrade_cost:
+            self.message = f"Melhoria custa {tower.upgrade_cost} creditos"
+            return
+
+        self.money -= tower.upgrade_cost
+        tower.total_spent += tower.upgrade_cost
+        tower.level += 1
+        self.message = f"{tower.type.name} melhorada para nivel {tower.level}"
+
+    def sell_selected_tower(self):
+        tower = self.selected_built_tower
+        if not tower or tower not in self.towers:
+            self.message = "Selecione uma torre para vender"
+            return
+
+        refund = int(tower.total_spent * 0.55)
+        self.money += refund
+        self.towers.remove(tower)
+        self.selected_built_tower = None
+        self.message = f"Torre vendida por {refund} creditos"
 
     def start_wave(self):
         if self.spawning or self.enemies:
             self.message = "Defenda a onda atual primeiro"
+            return
+
+        if not self.towers:
+            self.message = "Construa ao menos uma torre antes da primeira onda"
             return
 
         if self.wave >= self.max_waves:
@@ -364,18 +514,14 @@ class Game:
         self.message = f"Onda {self.wave} iniciada"
 
     def build_wave(self, wave_number):
-        enemies = []
-        amount = 5 + wave_number * 3
-        for index in range(amount):
-            health = 45 + wave_number * 18 + index * 2
-            speed = 55 + wave_number * 8
-            reward = 12 + wave_number * 3
-            color = RED if index % 3 else ORANGE
-            enemies.append(Enemy(health, speed, reward, color))
-
-        if wave_number == self.max_waves:
-            enemies.append(Enemy(210, 52, 80, PURPLE))
-        return enemies
+        plans = {
+            1: ["bug", "bug", "bug", "runner", "bug", "bug"],
+            2: ["bug", "runner", "bug", "runner", "tank", "bug", "runner"],
+            3: ["runner", "runner", "bug", "tank", "bug", "tank", "runner", "bug"],
+            4: ["tank", "runner", "bug", "runner", "tank", "runner", "bug", "tank", "runner"],
+            5: ["runner", "tank", "runner", "bug", "tank", "runner", "tank", "boss"],
+        }
+        return [Enemy(enemy_type, wave_number) for enemy_type in plans[wave_number]]
 
     def update_spawning(self, dt):
         if not self.spawning:
@@ -384,7 +530,7 @@ class Game:
         self.spawn_timer -= dt
         if self.spawn_timer <= 0 and self.spawn_queue:
             self.enemies.append(self.spawn_queue.pop(0))
-            self.spawn_timer = max(0.35, 0.9 - self.wave * 0.08)
+            self.spawn_timer = max(0.32, 0.82 - self.wave * 0.08)
 
         if not self.spawn_queue:
             self.spawning = False
@@ -392,8 +538,8 @@ class Game:
     def handle_enemy_results(self):
         for enemy in self.enemies:
             if not enemy.alive and enemy.reached_base:
-                self.lives -= 1
-                self.message = "Um bug invadiu o servidor"
+                self.lives -= enemy.leak_damage
+                self.message = f"{enemy.name} causou {enemy.leak_damage} dano ao servidor"
             elif not enemy.alive:
                 self.money += enemy.reward
                 self.score += enemy.reward * 10
@@ -409,6 +555,16 @@ class Game:
             self.victory = True
             self.score += self.lives * 100
             self.state = "ended"
+            return
+
+        between_waves = self.wave > 0 and not self.spawning and not self.enemies
+        if between_waves and not self.wave_bonus_ready:
+            bonus = 45 + self.wave * 10
+            self.money += bonus
+            self.wave_bonus_ready = True
+            self.message = f"Onda limpa: +{bonus} creditos. Prepare a proxima defesa"
+        if self.spawning or self.enemies:
+            self.wave_bonus_ready = False
 
     def draw(self):
         self.screen.fill(BG)
@@ -440,8 +596,8 @@ class Game:
     def draw_menu(self):
         mouse_pos = pygame.mouse.get_pos()
         title = self.big_font.render("Byte Defense", True, CYAN)
-        subtitle = self.font.render("Proteja o servidor contra bugs digitais.", True, TEXT)
-        hint = self.small_font.render("Projeto em PyGame com ondas, torres, tiros e condicao de vitoria.", True, MUTED)
+        subtitle = self.font.render("Proteja o servidor contra scripts, malwares e um boss final.", True, TEXT)
+        hint = self.small_font.render("Construa, melhore e venda torres antes que a energia do servidor acabe.", True, MUTED)
 
         self.screen.blit(title, title.get_rect(center=(WIDTH // 2, 210)))
         self.screen.blit(subtitle, subtitle.get_rect(center=(WIDTH // 2, 275)))
@@ -451,7 +607,7 @@ class Game:
 
     def draw_game(self):
         for tower in self.towers:
-            if distance(pygame.mouse.get_pos(), tower.pos) < 26:
+            if tower == self.selected_built_tower or distance(pygame.mouse.get_pos(), tower.pos) < 26:
                 tower.draw_range(self.screen)
 
         for tower in self.towers:
@@ -469,6 +625,7 @@ class Game:
         self.draw_server()
         self.draw_hud()
         self.draw_tower_picker()
+        self.draw_selected_panel()
 
     def draw_build_preview(self):
         pos = pygame.mouse.get_pos()
@@ -487,10 +644,11 @@ class Game:
         self.screen.blit(preview, (0, 0))
 
     def draw_server(self):
-        pygame.draw.rect(self.screen, CYAN, (920, 252, 54, 96), border_radius=8)
+        color = GREEN if self.lives > 4 else YELLOW if self.lives > 2 else RED
+        pygame.draw.rect(self.screen, color, (920, 252, 54, 96), border_radius=8)
         pygame.draw.rect(self.screen, WHITE, (920, 252, 54, 96), 2, border_radius=8)
         for y in (272, 300, 328):
-            pygame.draw.circle(self.screen, GREEN, (947, y), 6)
+            pygame.draw.circle(self.screen, PANEL, (947, y), 6)
 
     def draw_hud(self):
         items = [
@@ -507,8 +665,10 @@ class Game:
 
         msg = self.small_font.render(self.message, True, MUTED)
         self.screen.blit(msg, (24, HEIGHT - 45))
-        help_text = self.small_font.render("Espaco: onda | Mouse: construir | 1/2/3: torre | Esc: sair", True, MUTED)
+        help_text = self.small_font.render("Espaco: onda | Mouse: construir/selecionar | U: melhorar | X: vender | 1/2/3: torre", True, MUTED)
         self.screen.blit(help_text, (24, HEIGHT - 24))
+        preview = self.small_font.render(self.next_wave_text(), True, YELLOW)
+        self.screen.blit(preview, (690, 24))
 
     def draw_tower_picker(self):
         x = 600
@@ -524,6 +684,48 @@ class Game:
             self.screen.blit(label, (rect.x + 10, rect.y + 8))
             self.screen.blit(cost, (rect.x + 10, rect.y + 25))
             x += 132
+
+    def draw_selected_panel(self):
+        tower = self.selected_built_tower
+        if not tower or tower not in self.towers:
+            return
+
+        rect = pygame.Rect(760, 92, 214, 112)
+        pygame.draw.rect(self.screen, PANEL, rect, border_radius=8)
+        pygame.draw.rect(self.screen, tower.type.color, rect, 2, border_radius=8)
+        lines = [
+            f"{tower.type.name} nivel {tower.level}",
+            f"Dano {tower.damage} | Alcance {tower.range}",
+            f"Velocidade {tower.cooldown:.2f}s",
+        ]
+        if tower.level < 3:
+            lines.append(f"U melhora: ${tower.upgrade_cost}")
+        else:
+            lines.append("Nivel maximo")
+        lines.append(f"X vende: ${int(tower.total_spent * 0.55)}")
+
+        for index, line in enumerate(lines):
+            color = TEXT if index == 0 else MUTED
+            rendered = self.small_font.render(line, True, color)
+            self.screen.blit(rendered, (rect.x + 12, rect.y + 12 + index * 19))
+
+        pygame.draw.circle(self.screen, WHITE, (int(tower.x), int(tower.y)), 29, 2)
+
+    def next_wave_text(self):
+        if self.wave >= self.max_waves and not self.enemies and not self.spawning:
+            return "Ultima onda finalizada"
+        if self.spawning or self.enemies:
+            return f"Ataque em andamento: onda {self.wave}"
+
+        next_wave = self.wave + 1
+        plans = {
+            1: "Bug + Script rapido",
+            2: "Primeiro Malware",
+            3: "Mais resistencia",
+            4: "Pressao alta",
+            5: "Boss Kernel Panic",
+        }
+        return f"Proxima onda {next_wave}: {plans.get(next_wave, 'desconhecida')}"
 
     def draw_end_screen(self):
         overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)

@@ -264,6 +264,13 @@ class Game:
         self.wave = 0
         self.max_waves = 5
         self.selected_tower = 0
+        self.towers = []
+        self.enemies = []
+        self.projectiles = []
+        self.spawn_queue = []
+        self.spawn_timer = 0
+        self.spawning = False
+        self.victory = False
         self.message = "Pressione Espaco para iniciar a onda"
 
     def run(self):
@@ -293,7 +300,10 @@ class Game:
                     if event.key == pygame.K_3:
                         self.selected_tower = 2
                     if event.key == pygame.K_SPACE:
-                        self.message = "Ondas e torres entram no proximo commit"
+                        self.start_wave()
+
+            if self.state == "playing" and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                self.handle_click(event.pos)
 
             if self.state == "menu":
                 if self.start_button.was_clicked(event):
@@ -302,7 +312,103 @@ class Game:
                     self.quit()
 
     def update(self, dt):
-        pass
+        self.update_spawning(dt)
+
+        for enemy in self.enemies:
+            enemy.update(dt)
+
+        for tower in self.towers:
+            tower.update(dt, self.enemies, self.projectiles)
+
+        for projectile in self.projectiles:
+            projectile.update(dt)
+
+        self.handle_enemy_results()
+        self.projectiles = [projectile for projectile in self.projectiles if projectile.active]
+        self.enemies = [enemy for enemy in self.enemies if enemy.alive]
+        self.check_end_conditions()
+
+    def handle_click(self, pos):
+        if pos[1] < 82 or pos[1] > HEIGHT - 82:
+            return
+
+        tower_type = TOWER_TYPES[self.selected_tower]
+        if self.money < tower_type.cost:
+            self.message = f"Creditos insuficientes para {tower_type.name}"
+            return
+
+        if is_on_path(pos):
+            self.message = "Nao da para construir na trilha de dados"
+            return
+
+        if any(distance(pos, tower.pos) < 58 for tower in self.towers):
+            self.message = "Torres precisam de mais espaco"
+            return
+
+        self.towers.append(Tower(pos, tower_type))
+        self.money -= tower_type.cost
+        self.message = f"{tower_type.name} instalada"
+
+    def start_wave(self):
+        if self.spawning or self.enemies:
+            self.message = "Defenda a onda atual primeiro"
+            return
+
+        if self.wave >= self.max_waves:
+            return
+
+        self.wave += 1
+        self.spawn_queue = self.build_wave(self.wave)
+        self.spawn_timer = 0
+        self.spawning = True
+        self.message = f"Onda {self.wave} iniciada"
+
+    def build_wave(self, wave_number):
+        enemies = []
+        amount = 5 + wave_number * 3
+        for index in range(amount):
+            health = 45 + wave_number * 18 + index * 2
+            speed = 55 + wave_number * 8
+            reward = 12 + wave_number * 3
+            color = RED if index % 3 else ORANGE
+            enemies.append(Enemy(health, speed, reward, color))
+
+        if wave_number == self.max_waves:
+            enemies.append(Enemy(210, 52, 80, PURPLE))
+        return enemies
+
+    def update_spawning(self, dt):
+        if not self.spawning:
+            return
+
+        self.spawn_timer -= dt
+        if self.spawn_timer <= 0 and self.spawn_queue:
+            self.enemies.append(self.spawn_queue.pop(0))
+            self.spawn_timer = max(0.35, 0.9 - self.wave * 0.08)
+
+        if not self.spawn_queue:
+            self.spawning = False
+
+    def handle_enemy_results(self):
+        for enemy in self.enemies:
+            if not enemy.alive and enemy.reached_base:
+                self.lives -= 1
+                self.message = "Um bug invadiu o servidor"
+            elif not enemy.alive:
+                self.money += enemy.reward
+                self.score += enemy.reward * 10
+
+    def check_end_conditions(self):
+        if self.lives <= 0:
+            self.victory = False
+            self.state = "ended"
+            return
+
+        wave_finished = self.wave == self.max_waves and not self.spawning and not self.enemies
+        if wave_finished:
+            self.victory = True
+            self.score += self.lives * 100
+            self.state = "ended"
 
     def draw(self):
         self.screen.fill(BG)
@@ -344,9 +450,41 @@ class Game:
         self.quit_button.draw(self.screen, self.font, mouse_pos)
 
     def draw_game(self):
+        for tower in self.towers:
+            if distance(pygame.mouse.get_pos(), tower.pos) < 26:
+                tower.draw_range(self.screen)
+
+        for tower in self.towers:
+            tower.draw(self.screen)
+
+        for enemy in self.enemies:
+            enemy.draw(self.screen)
+
+        for projectile in self.projectiles:
+            projectile.draw(self.screen)
+
+        if self.state == "playing":
+            self.draw_build_preview()
+
         self.draw_server()
         self.draw_hud()
         self.draw_tower_picker()
+
+    def draw_build_preview(self):
+        pos = pygame.mouse.get_pos()
+        if pos[1] < 82 or pos[1] > HEIGHT - 82:
+            return
+
+        tower_type = TOWER_TYPES[self.selected_tower]
+        blocked = is_on_path(pos) or any(distance(pos, tower.pos) < 58 for tower in self.towers)
+        can_buy = self.money >= tower_type.cost
+        color = tower_type.color if can_buy and not blocked else RED
+        alpha = 90 if can_buy and not blocked else 55
+
+        preview = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        pygame.draw.circle(preview, (*color, 26), pos, tower_type.range)
+        pygame.draw.circle(preview, (*color, alpha), pos, 23)
+        self.screen.blit(preview, (0, 0))
 
     def draw_server(self):
         pygame.draw.rect(self.screen, CYAN, (920, 252, 54, 96), border_radius=8)

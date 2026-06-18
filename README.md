@@ -8,6 +8,8 @@ O jogador defende um servidor contra ataques digitais. Os inimigos seguem uma tr
 
 A estrategia aparece porque cada inimigo tem uma funcao diferente: Scripts sao rapidos, Malwares resistem mais dano e o boss Kernel Panic causa muito dano se chegar ao servidor.
 
+O jogo alterna entre fase de preparacao e fase de ataque. Durante o ataque, a construcao fica bloqueada, entao o jogador precisa planejar antes de iniciar cada onda.
+
 ## Requisitos do projeto
 
 - Python 3.10+
@@ -37,6 +39,8 @@ python3 main.py
 - `R`: reiniciar depois do fim do jogo
 - `Esc`: sair
 
+Durante uma onda, o jogador apenas observa a defesa funcionando. Construir, vender e melhorar torres so e possivel entre ondas.
+
 ## Torres
 
 - Firewall: torre equilibrada, boa para comecar.
@@ -44,6 +48,8 @@ python3 main.py
 - Patch: torre rapida, boa contra varios inimigos fracos.
 
 Cada torre pode chegar ao nivel 3. Melhorar torre aumenta dano, alcance e cadencia.
+
+Existe limite de 6 torres no mapa. Isso evita spam e obriga o jogador a escolher entre novas torres e melhorias.
 
 ## Inimigos
 

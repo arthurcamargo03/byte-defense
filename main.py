@@ -55,47 +55,47 @@ class TowerType:
 
 
 TOWER_TYPES = [
-    TowerType("Firewall", 90, 22, 145, 0.68, CYAN, "1"),
-    TowerType("Debugger", 135, 42, 125, 1.15, PURPLE, "2", 0.55, 0.9),
-    TowerType("Patch", 110, 13, 170, 0.30, GREEN, "3"),
+    TowerType("Firewall", 105, 20, 135, 0.76, CYAN, "1"),
+    TowerType("Debugger", 130, 36, 128, 1.18, PURPLE, "2", 0.45, 1.25),
+    TowerType("Patch", 125, 11, 155, 0.34, GREEN, "3"),
 ]
 
 
 ENEMY_TYPES = {
     "bug": {
         "name": "Bug",
-        "health": 44,
-        "speed": 63,
-        "reward": 13,
+        "health": 54,
+        "speed": 70,
+        "reward": 11,
         "color": RED,
         "leak_damage": 1,
         "radius": 13,
     },
     "runner": {
         "name": "Script",
-        "health": 30,
-        "speed": 104,
-        "reward": 16,
+        "health": 40,
+        "speed": 122,
+        "reward": 15,
         "color": YELLOW,
-        "leak_damage": 1,
+        "leak_damage": 2,
         "radius": 11,
     },
     "tank": {
         "name": "Malware",
-        "health": 115,
-        "speed": 42,
-        "reward": 30,
+        "health": 150,
+        "speed": 48,
+        "reward": 28,
         "color": ORANGE,
         "leak_damage": 2,
         "radius": 16,
     },
     "boss": {
         "name": "Kernel Panic",
-        "health": 420,
-        "speed": 36,
-        "reward": 120,
+        "health": 430,
+        "speed": 42,
+        "reward": 105,
         "color": PURPLE,
-        "leak_damage": 4,
+        "leak_damage": 3,
         "radius": 22,
     },
 }
@@ -131,11 +131,11 @@ class Enemy:
     def __init__(self, enemy_type, wave_number):
         data = ENEMY_TYPES[enemy_type]
         self.x, self.y = PATH_POINTS[0]
-        health_scale = 1 + wave_number * 0.18
+        health_scale = 1 + wave_number * 0.22
         self.name = data["name"]
         self.health = int(data["health"] * health_scale)
         self.max_health = self.health
-        self.speed = data["speed"] + wave_number * 4
+        self.speed = data["speed"] + wave_number * 6
         self.reward = data["reward"] + wave_number * 2
         self.color = data["color"]
         self.leak_damage = data["leak_damage"]
@@ -258,19 +258,19 @@ class Tower:
 
     @property
     def damage(self):
-        return int(self.type.damage * (1 + (self.level - 1) * 0.45))
+        return int(self.type.damage * (1 + (self.level - 1) * 0.35))
 
     @property
     def range(self):
-        return int(self.type.range + (self.level - 1) * 16)
+        return int(self.type.range + (self.level - 1) * 12)
 
     @property
     def cooldown(self):
-        return max(0.18, self.type.cooldown * (1 - (self.level - 1) * 0.11))
+        return max(0.20, self.type.cooldown * (1 - (self.level - 1) * 0.08))
 
     @property
     def upgrade_cost(self):
-        return int(self.type.cost * (0.75 + self.level * 0.35))
+        return int(self.type.cost * (0.80 + self.level * 0.48))
 
     def update(self, dt, enemies, projectiles):
         self.cooldown_left = max(0, self.cooldown_left - dt)
@@ -353,11 +353,12 @@ class Game:
         self.reset()
 
     def reset(self):
-        self.lives = 8
-        self.money = 230
+        self.lives = 10
+        self.money = 260
         self.score = 0
         self.wave = 0
         self.max_waves = 5
+        self.max_towers = 6
         self.selected_tower = 0
         self.selected_built_tower = None
         self.towers = []
@@ -368,6 +369,7 @@ class Game:
         self.spawning = False
         self.victory = False
         self.wave_bonus_ready = False
+        self.leaks_this_wave = 0
         self.message = "Construa torres e pressione Espaco para iniciar a onda"
 
     def run(self):
@@ -442,6 +444,14 @@ class Game:
             )
             return
 
+        if self.spawning or self.enemies:
+            self.message = "Ataque em andamento: construcao bloqueada"
+            return
+
+        if len(self.towers) >= self.max_towers:
+            self.message = f"Limite de {self.max_towers} torres atingido"
+            return
+
         tower_type = TOWER_TYPES[self.selected_tower]
         if self.money < tower_type.cost:
             self.message = f"Creditos insuficientes para {tower_type.name}"
@@ -451,7 +461,7 @@ class Game:
             self.message = "Nao da para construir na trilha de dados"
             return
 
-        if any(distance(pos, tower.pos) < 58 for tower in self.towers):
+        if any(distance(pos, tower.pos) < 72 for tower in self.towers):
             self.message = "Torres precisam de mais espaco"
             return
 
@@ -471,6 +481,9 @@ class Game:
         if not tower or tower not in self.towers:
             self.message = "Selecione uma torre para melhorar"
             return
+        if self.spawning or self.enemies:
+            self.message = "So da para melhorar entre ondas"
+            return
         if tower.level >= 3:
             self.message = "Essa torre ja esta no nivel maximo"
             return
@@ -488,8 +501,11 @@ class Game:
         if not tower or tower not in self.towers:
             self.message = "Selecione uma torre para vender"
             return
+        if self.spawning or self.enemies:
+            self.message = "So da para vender entre ondas"
+            return
 
-        refund = int(tower.total_spent * 0.55)
+        refund = int(tower.total_spent * 0.45)
         self.money += refund
         self.towers.remove(tower)
         self.selected_built_tower = None
@@ -511,15 +527,16 @@ class Game:
         self.spawn_queue = self.build_wave(self.wave)
         self.spawn_timer = 0
         self.spawning = True
+        self.leaks_this_wave = 0
         self.message = f"Onda {self.wave} iniciada"
 
     def build_wave(self, wave_number):
         plans = {
-            1: ["bug", "bug", "bug", "runner", "bug", "bug"],
-            2: ["bug", "runner", "bug", "runner", "tank", "bug", "runner"],
-            3: ["runner", "runner", "bug", "tank", "bug", "tank", "runner", "bug"],
-            4: ["tank", "runner", "bug", "runner", "tank", "runner", "bug", "tank", "runner"],
-            5: ["runner", "tank", "runner", "bug", "tank", "runner", "tank", "boss"],
+            1: ["bug", "bug", "runner", "bug", "bug", "runner"],
+            2: ["runner", "bug", "runner", "tank", "bug", "runner", "bug", "runner"],
+            3: ["runner", "runner", "tank", "bug", "tank", "runner", "bug", "runner", "bug", "runner"],
+            4: ["tank", "runner", "tank", "runner", "bug", "tank", "runner", "bug", "tank", "runner"],
+            5: ["runner", "tank", "runner", "tank", "bug", "runner", "tank", "runner", "boss"],
         }
         return [Enemy(enemy_type, wave_number) for enemy_type in plans[wave_number]]
 
@@ -530,7 +547,7 @@ class Game:
         self.spawn_timer -= dt
         if self.spawn_timer <= 0 and self.spawn_queue:
             self.enemies.append(self.spawn_queue.pop(0))
-            self.spawn_timer = max(0.32, 0.82 - self.wave * 0.08)
+            self.spawn_timer = max(0.22, 0.62 - self.wave * 0.07)
 
         if not self.spawn_queue:
             self.spawning = False
@@ -539,6 +556,7 @@ class Game:
         for enemy in self.enemies:
             if not enemy.alive and enemy.reached_base:
                 self.lives -= enemy.leak_damage
+                self.leaks_this_wave += enemy.leak_damage
                 self.message = f"{enemy.name} causou {enemy.leak_damage} dano ao servidor"
             elif not enemy.alive:
                 self.money += enemy.reward
@@ -559,10 +577,13 @@ class Game:
 
         between_waves = self.wave > 0 and not self.spawning and not self.enemies
         if between_waves and not self.wave_bonus_ready:
-            bonus = 45 + self.wave * 10
+            bonus = 35 + self.wave * 8 if self.leaks_this_wave == 0 else 18
             self.money += bonus
             self.wave_bonus_ready = True
-            self.message = f"Onda limpa: +{bonus} creditos. Prepare a proxima defesa"
+            if self.leaks_this_wave == 0:
+                self.message = f"Onda perfeita: +{bonus} creditos. Prepare a proxima defesa"
+            else:
+                self.message = f"Onda com vazamento: so +{bonus} creditos"
         if self.spawning or self.enemies:
             self.wave_bonus_ready = False
 
@@ -633,7 +654,13 @@ class Game:
             return
 
         tower_type = TOWER_TYPES[self.selected_tower]
-        blocked = is_on_path(pos) or any(distance(pos, tower.pos) < 58 for tower in self.towers)
+        blocked = (
+            is_on_path(pos)
+            or any(distance(pos, tower.pos) < 72 for tower in self.towers)
+            or len(self.towers) >= self.max_towers
+            or self.spawning
+            or bool(self.enemies)
+        )
         can_buy = self.money >= tower_type.cost
         color = tower_type.color if can_buy and not blocked else RED
         alpha = 90 if can_buy and not blocked else 55
@@ -656,6 +683,7 @@ class Game:
             f"Creditos: {self.money}",
             f"Pontos: {self.score}",
             f"Onda: {self.wave}/{self.max_waves}",
+            f"Torres: {len(self.towers)}/{self.max_towers}",
         ]
         x = 24
         for item in items:
@@ -665,7 +693,7 @@ class Game:
 
         msg = self.small_font.render(self.message, True, MUTED)
         self.screen.blit(msg, (24, HEIGHT - 45))
-        help_text = self.small_font.render("Espaco: onda | Mouse: construir/selecionar | U: melhorar | X: vender | 1/2/3: torre", True, MUTED)
+        help_text = self.small_font.render("Entre ondas: construir/melhorar/vender | Ataque: apenas defender | U melhora | X vende", True, MUTED)
         self.screen.blit(help_text, (24, HEIGHT - 24))
         preview = self.small_font.render(self.next_wave_text(), True, YELLOW)
         self.screen.blit(preview, (690, 24))
@@ -715,7 +743,7 @@ class Game:
         if self.wave >= self.max_waves and not self.enemies and not self.spawning:
             return "Ultima onda finalizada"
         if self.spawning or self.enemies:
-            return f"Ataque em andamento: onda {self.wave}"
+            return f"Ataque em andamento: onda {self.wave} | construcao bloqueada"
 
         next_wave = self.wave + 1
         plans = {
@@ -723,7 +751,7 @@ class Game:
             2: "Primeiro Malware",
             3: "Mais resistencia",
             4: "Pressao alta",
-            5: "Boss Kernel Panic",
+            5: "Dois Kernel Panic",
         }
         return f"Proxima onda {next_wave}: {plans.get(next_wave, 'desconhecida')}"
 

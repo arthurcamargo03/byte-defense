@@ -1,0 +1,238 @@
+import math
+import random
+import sys
+from dataclasses import dataclass
+
+import pygame
+
+
+WIDTH = 1000
+HEIGHT = 650
+FPS = 60
+
+BG = (12, 17, 28)
+PANEL = (22, 31, 48)
+GRID = (31, 42, 62)
+PATH = (56, 74, 105)
+PATH_EDGE = (93, 122, 170)
+TEXT = (230, 237, 246)
+MUTED = (143, 159, 184)
+CYAN = (67, 210, 255)
+GREEN = (83, 220, 132)
+YELLOW = (255, 204, 92)
+ORANGE = (255, 139, 79)
+RED = (255, 84, 102)
+PURPLE = (169, 117, 255)
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+
+
+PATH_POINTS = [
+    (0, 230),
+    (170, 230),
+    (170, 430),
+    (390, 430),
+    (390, 170),
+    (620, 170),
+    (620, 500),
+    (820, 500),
+    (820, 300),
+    (1000, 300),
+]
+
+
+@dataclass
+class TowerType:
+    name: str
+    cost: int
+    damage: int
+    range: int
+    cooldown: float
+    color: tuple[int, int, int]
+    hotkey: str
+
+
+TOWER_TYPES = [
+    TowerType("Firewall", 80, 20, 145, 0.65, CYAN, "1"),
+    TowerType("Debugger", 120, 45, 125, 1.15, PURPLE, "2"),
+    TowerType("Patch", 95, 12, 165, 0.32, GREEN, "3"),
+]
+
+
+class Button:
+    def __init__(self, rect, label, color=CYAN):
+        self.rect = pygame.Rect(rect)
+        self.label = label
+        self.color = color
+
+    def draw(self, surface, font, mouse_pos):
+        hovered = self.rect.collidepoint(mouse_pos)
+        fill = tuple(min(255, channel + 26) for channel in self.color) if hovered else self.color
+        pygame.draw.rect(surface, fill, self.rect, border_radius=8)
+        pygame.draw.rect(surface, WHITE, self.rect, 2, border_radius=8)
+        text = font.render(self.label, True, BLACK)
+        surface.blit(text, text.get_rect(center=self.rect.center))
+
+    def was_clicked(self, event):
+        return event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.rect.collidepoint(event.pos)
+
+
+class Game:
+    def __init__(self):
+        pygame.init()
+        pygame.display.set_caption("Byte Defense")
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        self.clock = pygame.time.Clock()
+        self.font = pygame.font.SysFont("arial", 22)
+        self.big_font = pygame.font.SysFont("arial", 54, bold=True)
+        self.small_font = pygame.font.SysFont("arial", 16)
+
+        self.state = "menu"
+        self.start_button = Button((390, 365, 220, 54), "Iniciar defesa", GREEN)
+        self.quit_button = Button((390, 435, 220, 54), "Sair", RED)
+        self.reset()
+
+    def reset(self):
+        self.lives = 10
+        self.money = 260
+        self.score = 0
+        self.wave = 0
+        self.max_waves = 5
+        self.selected_tower = 0
+        self.message = "Pressione Espaco para iniciar a onda"
+
+    def run(self):
+        while True:
+            dt = self.clock.tick(FPS) / 1000
+            self.handle_events()
+            if self.state == "playing":
+                self.update(dt)
+            self.draw()
+
+    def handle_events(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                self.quit()
+
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    self.quit()
+                if self.state == "ended" and event.key == pygame.K_r:
+                    self.reset()
+                    self.state = "playing"
+                if self.state == "playing":
+                    if event.key == pygame.K_1:
+                        self.selected_tower = 0
+                    if event.key == pygame.K_2:
+                        self.selected_tower = 1
+                    if event.key == pygame.K_3:
+                        self.selected_tower = 2
+                    if event.key == pygame.K_SPACE:
+                        self.message = "Ondas e torres entram no proximo commit"
+
+            if self.state == "menu":
+                if self.start_button.was_clicked(event):
+                    self.state = "playing"
+                if self.quit_button.was_clicked(event):
+                    self.quit()
+
+    def update(self, dt):
+        pass
+
+    def draw(self):
+        self.screen.fill(BG)
+        self.draw_background()
+
+        if self.state == "menu":
+            self.draw_menu()
+        elif self.state == "playing":
+            self.draw_game()
+        elif self.state == "ended":
+            self.draw_game()
+            self.draw_end_screen()
+
+        pygame.display.flip()
+
+    def draw_background(self):
+        for x in range(0, WIDTH, 40):
+            pygame.draw.line(self.screen, GRID, (x, 0), (x, HEIGHT), 1)
+        for y in range(0, HEIGHT, 40):
+            pygame.draw.line(self.screen, GRID, (0, y), (WIDTH, y), 1)
+
+        for start, end in zip(PATH_POINTS, PATH_POINTS[1:]):
+            pygame.draw.line(self.screen, PATH_EDGE, start, end, 54)
+            pygame.draw.line(self.screen, PATH, start, end, 42)
+
+        pygame.draw.rect(self.screen, PANEL, (0, 0, WIDTH, 78))
+        pygame.draw.rect(self.screen, PANEL, (0, HEIGHT - 76, WIDTH, 76))
+
+    def draw_menu(self):
+        mouse_pos = pygame.mouse.get_pos()
+        title = self.big_font.render("Byte Defense", True, CYAN)
+        subtitle = self.font.render("Proteja o servidor contra bugs digitais.", True, TEXT)
+        hint = self.small_font.render("Projeto em PyGame com ondas, torres, tiros e condicao de vitoria.", True, MUTED)
+
+        self.screen.blit(title, title.get_rect(center=(WIDTH // 2, 210)))
+        self.screen.blit(subtitle, subtitle.get_rect(center=(WIDTH // 2, 275)))
+        self.screen.blit(hint, hint.get_rect(center=(WIDTH // 2, 315)))
+        self.start_button.draw(self.screen, self.font, mouse_pos)
+        self.quit_button.draw(self.screen, self.font, mouse_pos)
+
+    def draw_game(self):
+        self.draw_server()
+        self.draw_hud()
+        self.draw_tower_picker()
+
+    def draw_server(self):
+        pygame.draw.rect(self.screen, CYAN, (920, 252, 54, 96), border_radius=8)
+        pygame.draw.rect(self.screen, WHITE, (920, 252, 54, 96), 2, border_radius=8)
+        for y in (272, 300, 328):
+            pygame.draw.circle(self.screen, GREEN, (947, y), 6)
+
+    def draw_hud(self):
+        items = [
+            f"Vidas: {self.lives}",
+            f"Creditos: {self.money}",
+            f"Pontos: {self.score}",
+            f"Onda: {self.wave}/{self.max_waves}",
+        ]
+        x = 24
+        for item in items:
+            text = self.font.render(item, True, TEXT)
+            self.screen.blit(text, (x, 24))
+            x += text.get_width() + 34
+
+        msg = self.small_font.render(self.message, True, MUTED)
+        self.screen.blit(msg, (24, HEIGHT - 45))
+
+    def draw_tower_picker(self):
+        x = 600
+        y = HEIGHT - 61
+        for index, tower_type in enumerate(TOWER_TYPES):
+            rect = pygame.Rect(x, y, 122, 46)
+            selected = index == self.selected_tower
+            color = tower_type.color if selected else PANEL
+            pygame.draw.rect(self.screen, color, rect, border_radius=8)
+            pygame.draw.rect(self.screen, WHITE if selected else GRID, rect, 2, border_radius=8)
+            label = self.small_font.render(f"{tower_type.hotkey} {tower_type.name}", True, BLACK if selected else TEXT)
+            cost = self.small_font.render(f"${tower_type.cost}", True, BLACK if selected else MUTED)
+            self.screen.blit(label, (rect.x + 10, rect.y + 8))
+            self.screen.blit(cost, (rect.x + 10, rect.y + 25))
+            x += 132
+
+    def draw_end_screen(self):
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 175))
+        self.screen.blit(overlay, (0, 0))
+        title = self.big_font.render("Fim de jogo", True, WHITE)
+        text = self.font.render("Pressione R para jogar novamente", True, TEXT)
+        self.screen.blit(title, title.get_rect(center=(WIDTH // 2, 270)))
+        self.screen.blit(text, text.get_rect(center=(WIDTH // 2, 340)))
+
+    def quit(self):
+        pygame.quit()
+        sys.exit()
+
+
+if __name__ == "__main__":
+    Game().run()
